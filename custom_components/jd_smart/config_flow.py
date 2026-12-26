@@ -53,6 +53,7 @@ from .const import (
     DEFAULT_PLATFORM_VERSION,
     DEFAULT_USER_AGENT,
     DEVICE_TYPE_BY_CATEGORY,
+    DEVICE_TYPE_GENERIC,
     DOMAIN,
     LOGGER,
     PULL_REQUEST_URL,
@@ -259,6 +260,8 @@ def _notify_unsupported_devices(hass: HomeAssistant, devices: list[JdSmartDevice
         hass,
         "The following JD Smart device categories are not supported yet:\n"
         f"{profiles}\n\n"
+        "They were added as generic devices: each stream of the device is "
+        "shown as a sensor holding its raw value.\n\n"
         "Please include the profile and relevant stream information in a "
         f"[pull request]({PULL_REQUEST_URL}).",
         title="JD Smart device type unsupported",
@@ -457,6 +460,9 @@ class JdSmartAcConfigFlow(ConfigFlow, domain=DOMAIN):
                 )
                 if unsupported_devices:
                     _notify_unsupported_devices(self.hass, unsupported_devices)
+                # An unrecognized category does not stop the flow: the device
+                # is added as a generic one (see DEVICE_TYPE_GENERIC).
+                supported_devices = selected_devices
                 if not supported_devices:
                     errors["base"] = "unsupported_device"
                 else:
@@ -593,7 +599,7 @@ def _entry_device(device: JdSmartDevice) -> dict[str, str]:
         CONF_CATEGORY_NAME: device.category_name or "",
         CONF_CONFIG_TYPE: device.config_type or "",
         CONF_DETAIL_TYPE: device.detail_type or "",
-        CONF_DEVICE_TYPE: _device_type(device) or "",
+        CONF_DEVICE_TYPE: _device_type(device) or DEVICE_TYPE_GENERIC,
     }
 
 

@@ -20,7 +20,9 @@ from custom_components.jd_smart.const import (
     CONF_CATEGORY_ID,
     CONF_CONFIG_TYPE,
     CONF_DEVICE_TYPE,
+    CONF_DEVICES,
     DEVICE_TYPE_AIR_CONDITIONER,
+    DEVICE_TYPE_GENERIC,
     DEVICE_TYPE_SMART_PLUG,
     PULL_REQUEST_URL,
 )
@@ -129,8 +131,8 @@ def test_unsupported_category_creates_pull_request_notification(hass) -> None:
     assert PULL_REQUEST_URL in message
 
 
-async def test_selecting_only_unsupported_device_keeps_flow_open(hass) -> None:
-    """Show the unsupported-category error after notifying the user."""
+async def test_selecting_unsupported_device_adds_it_as_generic(hass) -> None:
+    """An unknown category is added as a generic device, with a notification."""
     device = JdSmartDevice(
         feed_id="feed-id",
         name="Unsupported device",
@@ -142,16 +144,74 @@ async def test_selecting_only_unsupported_device_keeps_flow_open(hass) -> None:
     flow._devices = [device]
     flow._auth_data = {}
 
-    with patch(
-        "custom_components.jd_smart.config_flow.persistent_notification.async_create"
-    ) as create_notification:
+    with (
+        patch(
+            "custom_components.jd_smart.config_flow.persistent_notification.async_create"
+        ) as create_notification,
+        patch.object(
+            flow, "async_create_entry", return_value={"type": "create_entry"}
+        ) as create_entry,
+    ):
         result = await flow.async_step_select_device(
             {CONF_SELECTED_DEVICES: [device.feed_id]}
         )
 
-    assert result["type"] == "form"
-    assert result["errors"] == {"base": "unsupported_device"}
+    assert result == {"type": "create_entry"}
     create_notification.assert_called_once()
+    data = create_entry.call_args.kwargs["data"]
+    assert data[CONF_DEVICES] == [
+        {
+            "feed_id": "feed-id",
+            "device_name": "Unsupported device",
+            CONF_CATEGORY_ID: "999999",
+            "category_name": "",
+            CONF_CONFIG_TYPE: "42",
+            "detail_type": "",
+            CONF_DEVICE_TYPE: DEVICE_TYPE_GENERIC,
+        }
+    ]
+
+
+def test_generic_device_gets_one_raw_sensor_per_stream() -> None:
+    """Every stream of an unmapped device is shown with its raw value."""
+    from custom_components.jd_smart.sensor import JdSmartRawStreamSensor
+
+    coordinator = MagicMock()
+    coordinator.feed_id = "feed-id"
+    coordinator.device_name = "Dehumidifier"
+    coordinator.data.streams = {"Power": "1", "SetHumidity": "50", "Empty": ""}
+
+    power = JdSmartRawStreamSensor(coordinator, "Power")
+    humidity = JdSmartRawStreamSensor(coordinator, "SetHumidity")
+    empty = JdSmartRawStreamSensor(coordinator, "Empty")
+
+    assert power.unique_id == "feed-id_raw_Power"
+    assert power.name == "Power"
+    assert power.native_value == "1"
+    assert humidity.native_value == "50"
+    assert empty.native_value is None
+
+
+async def test_sensor_setup_creates_raw_sensors_only_for_generic_devices(hass) -> None:
+    """A generic device gets raw sensors and none of the typed ones."""
+    from custom_components.jd_smart.sensor import (
+        JdSmartRawStreamSensor,
+        async_setup_entry,
+    )
+
+    generic = MagicMock()
+    generic.feed_id = "generic-feed"
+    generic.device_name = "Dehumidifier"
+    generic.device_type = DEVICE_TYPE_GENERIC
+    generic.data.streams = {"curtemp": "20", "Power": "1"}
+    entry = MagicMock()
+    entry.runtime_data.coordinators = {"generic-feed": generic}
+    added: list = []
+
+    await async_setup_entry(hass, entry, lambda entities: added.extend(entities))
+
+    assert [type(entity) for entity in added] == [JdSmartRawStreamSensor] * 2
+    assert [entity.name for entity in added] == ["Power", "curtemp"]
 
 
 def test_climate_features_follow_available_optional_streams() -> None:

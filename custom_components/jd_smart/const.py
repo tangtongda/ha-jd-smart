@@ -61,6 +61,10 @@ UPDATE_AUTH_FAILURE_THRESHOLD = 3
 
 DEVICE_TYPE_AIR_CONDITIONER = "air_conditioner"
 DEVICE_TYPE_SMART_PLUG = "smart_plug"
+# A category this integration has no entity mapping for yet. Such a device is
+# still added: every stream of its snapshot is shown as it is, so the mapping
+# can be worked out from real values instead of guessed.
+DEVICE_TYPE_GENERIC = "generic"
 DEVICE_TYPE_BY_CATEGORY = {
     "101001": DEVICE_TYPE_AIR_CONDITIONER,
     "102010": DEVICE_TYPE_SMART_PLUG,

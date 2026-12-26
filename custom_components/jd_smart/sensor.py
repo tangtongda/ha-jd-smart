@@ -24,6 +24,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .coordinator import JdSmartConfigEntry
 from .const import (
     DEVICE_TYPE_AIR_CONDITIONER,
+    DEVICE_TYPE_GENERIC,
     DEVICE_TYPE_SMART_PLUG,
     resolve_stream_id,
 )
@@ -122,8 +123,16 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up JD Smart sensors."""
-    entities: list[JdSmartSensor] = []
+    entities: list[SensorEntity] = []
     for coordinator in entry.runtime_data.coordinators.values():
+        if coordinator.device_type == DEVICE_TYPE_GENERIC:
+            # No mapping for this category: one sensor per stream it reports.
+            if coordinator.data:
+                entities.extend(
+                    JdSmartRawStreamSensor(coordinator, stream_id)
+                    for stream_id in sorted(coordinator.data.streams)
+                )
+            continue
         if coordinator.device_type == DEVICE_TYPE_AIR_CONDITIONER:
             descriptions = SENSORS
         elif coordinator.device_type == DEVICE_TYPE_SMART_PLUG:
@@ -185,3 +194,24 @@ class JdSmartSensor(JdSmartEntity, SensorEntity):
         if value is None:
             return None
         return {"raw_value": value, "stream_id": self._stream_id}
+
+
+class JdSmartRawStreamSensor(JdSmartEntity, SensorEntity):
+    """One stream of a device whose category has no mapping, as reported."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator, stream_id: str) -> None:
+        """Initialize the raw stream sensor."""
+        super().__init__(coordinator, f"raw_{stream_id}")
+        self._raw_stream_id = stream_id
+        # The stream id is the name: it is what a mapping has to refer to.
+        self._attr_name = stream_id
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the stream's value exactly as the cloud reported it."""
+        value = self.streams.get(self._raw_stream_id)
+        if value is None or value == "":
+            return None
+        return value
