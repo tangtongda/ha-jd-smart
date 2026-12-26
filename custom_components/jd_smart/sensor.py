@@ -24,6 +24,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .coordinator import JdSmartConfigEntry
 from .const import (
     DEVICE_TYPE_AIR_CONDITIONER,
+    DEVICE_TYPE_DEHUMIDIFIER,
     DEVICE_TYPE_GENERIC,
     DEVICE_TYPE_SMART_PLUG,
     resolve_stream_id,
@@ -117,6 +118,59 @@ PLUG_SENSORS: tuple[JdSmartSensorDescription, ...] = (
 )
 
 
+# A dehumidifier's readings. Mode and Wind are bare numbers whose meaning is
+# not known yet, so they are shown as reported instead of guessed at; the same
+# goes for the three status flags.
+DEHUMIDIFIER_SENSORS: tuple[JdSmartSensorDescription, ...] = (
+    JdSmartSensorDescription(
+        key="current_humidity",
+        stream_id="CurrentHumidity",
+        translation_key="current_humidity",
+        device_class=SensorDeviceClass.HUMIDITY,
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    JdSmartSensorDescription(
+        key="current_temperature",
+        stream_id="CurrentTemperature",
+        translation_key="current_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    JdSmartSensorDescription(
+        key="mode_raw",
+        stream_id="Mode",
+        translation_key="mode_raw",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    JdSmartSensorDescription(
+        key="fan_speed_raw",
+        stream_id="Wind",
+        translation_key="fan_speed_raw",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    JdSmartSensorDescription(
+        key="water_level",
+        stream_id="WaterLevel",
+        translation_key="water_level",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    JdSmartSensorDescription(
+        key="defrost",
+        stream_id="Defrost",
+        translation_key="defrost",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    JdSmartSensorDescription(
+        key="error_code",
+        stream_id="Error",
+        translation_key="error_code",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: JdSmartConfigEntry,
@@ -137,6 +191,8 @@ async def async_setup_entry(
             descriptions = SENSORS
         elif coordinator.device_type == DEVICE_TYPE_SMART_PLUG:
             descriptions = PLUG_SENSORS
+        elif coordinator.device_type == DEVICE_TYPE_DEHUMIDIFIER:
+            descriptions = DEHUMIDIFIER_SENSORS
         else:
             continue
         streams = coordinator.data.streams if coordinator.data else None

@@ -421,3 +421,41 @@ async def test_air_conditioner_gets_no_plug_power_sensor(hass) -> None:
 
     keys = {entity.unique_id for entity in sensors}
     assert "ac-feed_current_power" not in keys
+
+
+async def test_raw_sensors_are_removed_once_a_device_is_no_longer_generic(hass) -> None:
+    """Raw stream sensors of a device that got a mapping do not linger."""
+    from types import SimpleNamespace
+
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.jd_smart import _remove_outgrown_raw_sensors
+    from custom_components.jd_smart.const import (
+        DEVICE_TYPE_DEHUMIDIFIER,
+        DEVICE_TYPE_GENERIC,
+        DOMAIN,
+    )
+
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    for unique_id in ("mapped_raw_Power", "mapped_dehumidifier", "unknown_raw_Power"):
+        registry.async_get_or_create(
+            "sensor", DOMAIN, unique_id, config_entry=entry
+        )
+
+    _remove_outgrown_raw_sensors(
+        hass,
+        entry,
+        {
+            "mapped": SimpleNamespace(device_type=DEVICE_TYPE_DEHUMIDIFIER),
+            "unknown": SimpleNamespace(device_type=DEVICE_TYPE_GENERIC),
+        },
+    )
+
+    left = {
+        registered.unique_id
+        for registered in er.async_entries_for_config_entry(registry, entry.entry_id)
+    }
+    assert left == {"mapped_dehumidifier", "unknown_raw_Power"}

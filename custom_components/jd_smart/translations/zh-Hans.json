@@ -142,8 +142,20 @@
             "current_temperature": {
                 "name": "当前温度"
             },
+            "defrost": {
+                "name": "除霜"
+            },
+            "error_code": {
+                "name": "故障码"
+            },
+            "fan_speed_raw": {
+                "name": "风速原始值"
+            },
             "mdp_mode": {
                 "name": "MDP 模式"
+            },
+            "mode_raw": {
+                "name": "模式原始值"
             },
             "protection_state": {
                 "name": "保护状态"
@@ -156,11 +168,17 @@
             },
             "tvoc": {
                 "name": "TVOC"
+            },
+            "water_level": {
+                "name": "水位"
             }
         },
         "switch": {
             "backlight": {
                 "name": "背光灯"
+            },
+            "child_lock": {
+                "name": "童锁"
             },
             "display": {
                 "name": "屏显"

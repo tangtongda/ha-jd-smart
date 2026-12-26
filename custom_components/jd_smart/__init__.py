@@ -8,6 +8,7 @@ from homeassistant.components import persistent_notification
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -39,10 +40,12 @@ from .const import (
     DEFAULT_PLATFORM_VERSION,
     DEFAULT_USER_AGENT,
     DEVICE_TYPE_AIR_CONDITIONER,
+    DEVICE_TYPE_GENERIC,
     DOMAIN,
     PULL_REQUEST_URL,
     REQUIRED_STREAMS_BY_DEVICE_TYPE,
     has_required_streams,
+    resolve_device_type,
 )
 from .coordinator import (
     JdSmartAuthRetryManager,
@@ -53,6 +56,7 @@ from .coordinator import (
 
 PLATFORMS: list[Platform] = [
     Platform.CLIMATE,
+    Platform.HUMIDIFIER,
     Platform.SWITCH,
     Platform.SELECT,
     Platform.SENSOR,
@@ -104,7 +108,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JdSmartConfigEntry) -> b
                 client,
                 feed_id,
                 device.get(CONF_DEVICE_NAME),
-                device.get(CONF_DEVICE_TYPE, DEVICE_TYPE_AIR_CONDITIONER),
+                resolve_device_type(device),
                 auth_retry_manager,
             )
             coordinators[feed_id] = coordinator
@@ -116,10 +120,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JdSmartConfigEntry) -> b
             else:
                 if _is_unsupported_stream_layout(device, coordinator):
                     _notify_unsupported_stream_layout(hass, device, coordinator)
-                elif (
-                    device.get(CONF_DEVICE_TYPE, DEVICE_TYPE_AIR_CONDITIONER)
-                    == DEVICE_TYPE_AIR_CONDITIONER
-                ):
+                elif resolve_device_type(device) == DEVICE_TYPE_AIR_CONDITIONER:
                     persistent_notification.async_dismiss(
                         hass,
                         _unsupported_stream_layout_notification_id(coordinator.feed_id),
@@ -128,6 +129,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JdSmartConfigEntry) -> b
         auth_retry_manager.async_shutdown()
         raise
 
+    _remove_outgrown_raw_sensors(hass, entry, coordinators)
     entry.runtime_data = JdSmartRuntimeData(
         client=client,
         coordinators=coordinators,
@@ -203,11 +205,35 @@ def _is_unsupported_stream_layout(
     device: dict[str, str], coordinator: JdSmartCoordinator
 ) -> bool:
     """Return whether a recognized device has no usable entity handler."""
-    device_type = device.get(CONF_DEVICE_TYPE, DEVICE_TYPE_AIR_CONDITIONER)
+    device_type = resolve_device_type(device)
     required = REQUIRED_STREAMS_BY_DEVICE_TYPE.get(device_type)
     if required is None or coordinator.data is None:
         return False
     return not has_required_streams(coordinator.data.streams, required)
+
+
+def _remove_outgrown_raw_sensors(
+    hass: HomeAssistant,
+    entry: JdSmartConfigEntry,
+    coordinators: dict[str, JdSmartCoordinator],
+) -> None:
+    """Drop the raw stream sensors of devices that are no longer generic.
+
+    While a category had no mapping its device showed one sensor per stream.
+    Once the category is mapped the device gets proper entities, and the raw
+    ones would stay behind in the registry as unavailable leftovers.
+    """
+    prefixes = tuple(
+        f"{feed_id}_raw_"
+        for feed_id, coordinator in coordinators.items()
+        if coordinator.device_type != DEVICE_TYPE_GENERIC
+    )
+    if not prefixes:
+        return
+    registry = er.async_get(hass)
+    for registered in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if registered.unique_id.startswith(prefixes):
+            registry.async_remove(registered.entity_id)
 
 
 def _notify_unsupported_stream_layout(

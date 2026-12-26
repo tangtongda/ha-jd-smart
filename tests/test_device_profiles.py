@@ -464,3 +464,133 @@ async def test_plug_sensor_tolerates_lowercase_stream() -> None:
 
     assert sensor.native_value == 5.0
     assert sensor.extra_state_attributes["stream_id"] == "currentpowersum"
+
+
+def test_dehumidifier_category_maps_to_its_own_type() -> None:
+    """The dehumidifier category is recognized and no longer generic."""
+    from custom_components.jd_smart.const import DEVICE_TYPE_DEHUMIDIFIER
+
+    device = JdSmartDevice(
+        feed_id="feed-id", name="Dehumidifier", category_id="102006"
+    )
+
+    assert _device_type(device) == DEVICE_TYPE_DEHUMIDIFIER
+    assert _entry_device(device)[CONF_DEVICE_TYPE] == DEVICE_TYPE_DEHUMIDIFIER
+
+
+def test_generic_device_takes_its_type_once_the_category_is_mapped() -> None:
+    """A device stored as generic is set up by what its category means now."""
+    from custom_components.jd_smart.const import (
+        DEVICE_TYPE_DEHUMIDIFIER,
+        resolve_device_type,
+    )
+
+    stored_generic = {CONF_DEVICE_TYPE: DEVICE_TYPE_GENERIC, CONF_CATEGORY_ID: "102006"}
+    still_unknown = {CONF_DEVICE_TYPE: DEVICE_TYPE_GENERIC, CONF_CATEGORY_ID: "999999"}
+    plug = {CONF_DEVICE_TYPE: DEVICE_TYPE_SMART_PLUG, CONF_CATEGORY_ID: "102006"}
+
+    assert resolve_device_type(stored_generic) == DEVICE_TYPE_DEHUMIDIFIER
+    assert resolve_device_type(still_unknown) == DEVICE_TYPE_GENERIC
+    # A type that was stored on purpose is never second-guessed.
+    assert resolve_device_type(plug) == DEVICE_TYPE_SMART_PLUG
+    # An entry older than device types is an air conditioner.
+    assert resolve_device_type({"feed_id": "legacy"}) == DEVICE_TYPE_AIR_CONDITIONER
+
+
+DEHUMIDIFIER_STREAMS = {
+    "BabyLock": "0",
+    "CurrentHumidity": "30",
+    "CurrentTemperature": "7",
+    "Defrost": "0",
+    "Error": "0",
+    "HumiditySet": "50",
+    "Mode": "4",
+    "Power": "0",
+    "WaterLevel": "0",
+    "Wind": "4",
+}
+
+
+def _dehumidifier_coordinator(streams: dict[str, str]) -> MagicMock:
+    coordinator = MagicMock()
+    coordinator.feed_id = "feed-id"
+    coordinator.device_name = "Dehumidifier"
+    coordinator.data.streams = streams
+    coordinator.async_control_streams = AsyncMock()
+    return coordinator
+
+
+def test_dehumidifier_reads_power_and_humidity() -> None:
+    """The entity reports power, target and measured humidity from the streams."""
+    from homeassistant.components.humidifier import HumidifierDeviceClass
+
+    from custom_components.jd_smart.humidifier import JdSmartDehumidifier
+
+    off = JdSmartDehumidifier(_dehumidifier_coordinator(DEHUMIDIFIER_STREAMS))
+    on = JdSmartDehumidifier(
+        _dehumidifier_coordinator({**DEHUMIDIFIER_STREAMS, "Power": "1"})
+    )
+    blank = JdSmartDehumidifier(_dehumidifier_coordinator({"Power": "", "HumiditySet": "x"}))
+
+    assert off.device_class is HumidifierDeviceClass.DEHUMIDIFIER
+    assert off.unique_id == "feed-id_dehumidifier"
+    assert off.is_on is False
+    assert on.is_on is True
+    assert off.target_humidity == 50
+    assert off.current_humidity == 30
+    assert (off.min_humidity, off.max_humidity) == (25, 80)
+    assert blank.is_on is None
+    assert blank.target_humidity is None
+    assert blank.current_humidity is None
+
+
+async def test_dehumidifier_controls_the_streams_it_reads() -> None:
+    """Power and target humidity are written under the reported stream ids."""
+    from custom_components.jd_smart.humidifier import JdSmartDehumidifier
+
+    coordinator = _dehumidifier_coordinator(DEHUMIDIFIER_STREAMS)
+    entity = JdSmartDehumidifier(coordinator)
+
+    await entity.async_turn_on()
+    await entity.async_set_humidity(45)
+    await entity.async_turn_off()
+
+    assert [call.args[0] for call in coordinator.async_control_streams.await_args_list] == [
+        {"Power": 1},
+        {"HumiditySet": 45},
+        {"Power": 0},
+    ]
+
+
+async def test_dehumidifier_gets_sensors_and_child_lock(hass) -> None:
+    """A dehumidifier gets its readings and a child lock, not raw sensors."""
+    from custom_components.jd_smart.const import DEVICE_TYPE_DEHUMIDIFIER
+    from custom_components.jd_smart.sensor import JdSmartRawStreamSensor
+    from custom_components.jd_smart.sensor import async_setup_entry as setup_sensors
+    from custom_components.jd_smart.switch import async_setup_entry as setup_switches
+
+    coordinator = _dehumidifier_coordinator(DEHUMIDIFIER_STREAMS)
+    coordinator.device_type = DEVICE_TYPE_DEHUMIDIFIER
+    entry = MagicMock()
+    entry.runtime_data.coordinators = {"feed-id": coordinator}
+    sensors: list = []
+    switches: list = []
+
+    await setup_sensors(hass, entry, lambda entities: sensors.extend(entities))
+    await setup_switches(hass, entry, lambda entities: switches.extend(entities))
+
+    assert not any(isinstance(sensor, JdSmartRawStreamSensor) for sensor in sensors)
+    values = {sensor.entity_description.key: sensor.native_value for sensor in sensors}
+    assert values == {
+        "current_humidity": 30.0,
+        "current_temperature": 7.0,
+        "mode_raw": "4",
+        "fan_speed_raw": "4",
+        "water_level": "0",
+        "defrost": "0",
+        "error_code": "0",
+    }
+    assert [switch.entity_description.key for switch in switches] == ["child_lock"]
+    assert switches[0].is_on is False
+    await switches[0].async_turn_on()
+    coordinator.async_control_streams.assert_awaited_once_with({"BabyLock": 1})

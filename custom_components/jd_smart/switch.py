@@ -13,6 +13,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .coordinator import JdSmartConfigEntry
 from .const import (
     DEVICE_TYPE_AIR_CONDITIONER,
+    DEVICE_TYPE_DEHUMIDIFIER,
     DEVICE_TYPE_SMART_PLUG,
     resolve_stream_id,
 )
@@ -48,6 +49,15 @@ PLUG_SWITCHES: tuple[JdSmartSwitchDescription, ...] = (
 )
 
 
+# A dehumidifier's power belongs to its humidifier entity; what is left for a
+# switch is the child lock.
+DEHUMIDIFIER_SWITCHES: tuple[JdSmartSwitchDescription, ...] = (
+    JdSmartSwitchDescription(
+        key="child_lock", stream_id="BabyLock", translation_key="child_lock"
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: JdSmartConfigEntry,
@@ -60,6 +70,8 @@ async def async_setup_entry(
             descriptions = SWITCHES
         elif coordinator.device_type == DEVICE_TYPE_SMART_PLUG:
             descriptions = PLUG_SWITCHES
+        elif coordinator.device_type == DEVICE_TYPE_DEHUMIDIFIER:
+            descriptions = DEHUMIDIFIER_SWITCHES
         else:
             continue
         streams = coordinator.data.streams if coordinator.data else None

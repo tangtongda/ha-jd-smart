@@ -142,8 +142,20 @@
             "current_temperature": {
                 "name": "Current temperature"
             },
+            "defrost": {
+                "name": "Defrost"
+            },
+            "error_code": {
+                "name": "Error code"
+            },
+            "fan_speed_raw": {
+                "name": "Fan speed (raw)"
+            },
             "mdp_mode": {
                 "name": "MDP mode"
+            },
+            "mode_raw": {
+                "name": "Mode (raw)"
             },
             "protection_state": {
                 "name": "Protection state"
@@ -156,11 +168,17 @@
             },
             "tvoc": {
                 "name": "TVOC"
+            },
+            "water_level": {
+                "name": "Water level"
             }
         },
         "switch": {
             "backlight": {
                 "name": "Backlight"
+            },
+            "child_lock": {
+                "name": "Child lock"
             },
             "display": {
                 "name": "Display"

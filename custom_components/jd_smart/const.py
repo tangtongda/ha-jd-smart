@@ -61,18 +61,26 @@ UPDATE_AUTH_FAILURE_THRESHOLD = 3
 
 DEVICE_TYPE_AIR_CONDITIONER = "air_conditioner"
 DEVICE_TYPE_SMART_PLUG = "smart_plug"
+DEVICE_TYPE_DEHUMIDIFIER = "dehumidifier"
 # A category this integration has no entity mapping for yet. Such a device is
 # still added: every stream of its snapshot is shown as it is, so the mapping
 # can be worked out from real values instead of guessed.
 DEVICE_TYPE_GENERIC = "generic"
 DEVICE_TYPE_BY_CATEGORY = {
     "101001": DEVICE_TYPE_AIR_CONDITIONER,
+    "102006": DEVICE_TYPE_DEHUMIDIFIER,
     "102010": DEVICE_TYPE_SMART_PLUG,
 }
 AIR_CONDITIONER_REQUIRED_STREAMS = frozenset({"power", "mode", "settemp"})
 SMART_PLUG_REQUIRED_STREAMS = frozenset({"Power"})
+# A dehumidifier (seen on a Deye DYD-W20A3, JD edition) reports ten streams:
+# Power, HumiditySet, CurrentHumidity, CurrentTemperature, Mode, Wind,
+# BabyLock, WaterLevel, Defrost and Error. The first two are what the
+# humidifier entity cannot do without.
+DEHUMIDIFIER_REQUIRED_STREAMS = frozenset({"Power", "HumiditySet"})
 REQUIRED_STREAMS_BY_DEVICE_TYPE = {
     DEVICE_TYPE_AIR_CONDITIONER: AIR_CONDITIONER_REQUIRED_STREAMS,
+    DEVICE_TYPE_DEHUMIDIFIER: DEHUMIDIFIER_REQUIRED_STREAMS,
     DEVICE_TYPE_SMART_PLUG: SMART_PLUG_REQUIRED_STREAMS,
 }
 PULL_REQUEST_URL = "https://github.com/orangeboyChen/ha-jd-smart/pulls"
@@ -87,6 +95,23 @@ def auth_refresh_notification_ids(
         f"{DOMAIN}_token_refresh_failed",
         *(f"{DOMAIN}_{feed_id}_token_refresh_failed" for feed_id in feed_ids),
     )
+
+
+def resolve_device_type(device: Mapping[str, object]) -> str:
+    """Return the type a configured device is set up as.
+
+    An entry written before device types existed has none and is an air
+    conditioner. A device added while its category had no mapping was stored
+    as generic; it takes its real type as soon as the category is mapped, so
+    nothing has to be removed and added again after an update.
+    """
+    if CONF_DEVICE_TYPE not in device:
+        return DEVICE_TYPE_AIR_CONDITIONER
+    stored = str(device[CONF_DEVICE_TYPE] or "")
+    if stored and stored != DEVICE_TYPE_GENERIC:
+        return stored
+    category_id = str(device.get(CONF_CATEGORY_ID) or "")
+    return DEVICE_TYPE_BY_CATEGORY.get(category_id, DEVICE_TYPE_GENERIC)
 
 
 def resolve_stream_id(streams: Mapping[str, object], wanted: str) -> str | None:
