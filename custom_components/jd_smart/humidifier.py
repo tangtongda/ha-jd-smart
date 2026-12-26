@@ -29,6 +29,17 @@ MAX_HUMIDITY = 80
 POWER_STREAM = "Power"
 TARGET_STREAM = "HumiditySet"
 CURRENT_STREAM = "CurrentHumidity"
+MODE_STREAM = "Mode"
+
+MODE_DEHUMIDIFY = "dehumidify"
+MODE_CLOTHES_DRYING = "clothes_drying"
+# Read off a Deye DYD-W20A3 while its two modes were switched in the JD app.
+# In clothes drying the appliance sets its own target (25 %) and fan speed.
+VALUE_TO_MODE = {
+    "4": MODE_DEHUMIDIFY,
+    "2": MODE_CLOTHES_DRYING,
+}
+MODE_TO_VALUE = {mode: value for value, mode in VALUE_TO_MODE.items()}
 
 
 async def async_setup_entry(
@@ -51,14 +62,15 @@ async def async_setup_entry(
 
 
 class JdSmartDehumidifier(JdSmartEntity, HumidifierEntity):
-    """A dehumidifier: power and the humidity it works towards.
+    """A dehumidifier: power, the humidity it works towards, and its mode.
 
-    Mode and fan speed are left out on purpose. The cloud reports them as bare
-    numbers (``Mode``, ``Wind``) whose meaning is not known yet; they are shown
-    as sensors until it is.
+    Fan speed is left out on purpose. The cloud reports it as a bare number
+    (``Wind``) whose meaning is not known yet; it is shown as a sensor until
+    it is.
     """
 
     _attr_name = None
+    _attr_translation_key = "dehumidifier"
     _attr_device_class = HumidifierDeviceClass.DEHUMIDIFIER
     _attr_supported_features = HumidifierEntityFeature(0)
     _attr_min_humidity = MIN_HUMIDITY
@@ -67,6 +79,10 @@ class JdSmartDehumidifier(JdSmartEntity, HumidifierEntity):
     def __init__(self, coordinator) -> None:
         """Initialize the dehumidifier."""
         super().__init__(coordinator, "dehumidifier")
+        # Only a device that reports a mode gets a mode to choose.
+        if resolve_stream_id(self.streams, MODE_STREAM) is not None:
+            self._attr_supported_features = HumidifierEntityFeature.MODES
+            self._attr_available_modes = list(MODE_TO_VALUE)
 
     def _stream(self, wanted: str) -> str | None:
         """Return a stream's value, matching its id case-insensitively."""
@@ -93,6 +109,20 @@ class JdSmartDehumidifier(JdSmartEntity, HumidifierEntity):
     def current_humidity(self) -> float | None:
         """Return the humidity the dehumidifier measures."""
         return _number(self._stream(CURRENT_STREAM))
+
+    @property
+    def mode(self) -> str | None:
+        """Return the mode, or None for a value this integration cannot name."""
+        value = self._stream(MODE_STREAM)
+        if value is None:
+            return None
+        return VALUE_TO_MODE.get(value)
+
+    async def async_set_mode(self, mode: str) -> None:
+        """Switch between dehumidifying and clothes drying."""
+        if mode not in MODE_TO_VALUE:
+            raise HomeAssistantError(f"Unknown JD Smart dehumidifier mode: {mode}")
+        await self._control(MODE_STREAM, int(MODE_TO_VALUE[mode]))
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Switch the dehumidifier on."""

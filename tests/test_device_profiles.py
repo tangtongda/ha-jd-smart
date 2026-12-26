@@ -544,6 +544,36 @@ def test_dehumidifier_reads_power_and_humidity() -> None:
     assert blank.current_humidity is None
 
 
+def test_dehumidifier_names_its_two_modes() -> None:
+    """Mode 4 is dehumidifying and mode 2 is clothes drying."""
+    from homeassistant.components.humidifier import HumidifierEntityFeature
+
+    from custom_components.jd_smart.humidifier import JdSmartDehumidifier
+
+    dehumidify = JdSmartDehumidifier(_dehumidifier_coordinator(DEHUMIDIFIER_STREAMS))
+    drying = JdSmartDehumidifier(
+        _dehumidifier_coordinator(
+            {**DEHUMIDIFIER_STREAMS, "Mode": "2", "HumiditySet": "25", "Wind": "2"}
+        )
+    )
+    unknown = JdSmartDehumidifier(
+        _dehumidifier_coordinator({**DEHUMIDIFIER_STREAMS, "Mode": "9"})
+    )
+    no_mode = JdSmartDehumidifier(
+        _dehumidifier_coordinator({"Power": "1", "HumiditySet": "50"})
+    )
+
+    assert dehumidify.supported_features == HumidifierEntityFeature.MODES
+    assert dehumidify.available_modes == ["dehumidify", "clothes_drying"]
+    assert dehumidify.mode == "dehumidify"
+    assert drying.mode == "clothes_drying"
+    assert drying.target_humidity == 25
+    # A value nobody has identified is not passed off as a known mode.
+    assert unknown.mode is None
+    assert no_mode.supported_features == HumidifierEntityFeature(0)
+    assert no_mode.mode is None
+
+
 async def test_dehumidifier_controls_the_streams_it_reads() -> None:
     """Power and target humidity are written under the reported stream ids."""
     from custom_components.jd_smart.humidifier import JdSmartDehumidifier
@@ -553,13 +583,33 @@ async def test_dehumidifier_controls_the_streams_it_reads() -> None:
 
     await entity.async_turn_on()
     await entity.async_set_humidity(45)
+    await entity.async_set_mode("clothes_drying")
+    await entity.async_set_mode("dehumidify")
     await entity.async_turn_off()
 
     assert [call.args[0] for call in coordinator.async_control_streams.await_args_list] == [
         {"Power": 1},
         {"HumiditySet": 45},
+        {"Mode": 2},
+        {"Mode": 4},
         {"Power": 0},
     ]
+
+
+async def test_dehumidifier_refuses_a_mode_it_does_not_know() -> None:
+    """Nothing is sent for a mode that has no known value."""
+    import pytest
+    from homeassistant.exceptions import HomeAssistantError
+
+    from custom_components.jd_smart.humidifier import JdSmartDehumidifier
+
+    coordinator = _dehumidifier_coordinator(DEHUMIDIFIER_STREAMS)
+    entity = JdSmartDehumidifier(coordinator)
+
+    with pytest.raises(HomeAssistantError):
+        await entity.async_set_mode("sleep")
+
+    coordinator.async_control_streams.assert_not_awaited()
 
 
 async def test_dehumidifier_gets_sensors_and_child_lock(hass) -> None:

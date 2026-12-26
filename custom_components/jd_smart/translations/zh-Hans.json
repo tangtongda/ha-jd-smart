@@ -120,6 +120,18 @@
                 }
             }
         },
+        "humidifier": {
+            "dehumidifier": {
+                "state_attributes": {
+                    "mode": {
+                        "state": {
+                            "clothes_drying": "干衣",
+                            "dehumidify": "除湿"
+                        }
+                    }
+                }
+            }
+        },
         "select": {
             "horizontal_direction": {
                 "name": "左右风",

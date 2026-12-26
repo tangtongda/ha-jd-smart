@@ -120,6 +120,18 @@
                 }
             }
         },
+        "humidifier": {
+            "dehumidifier": {
+                "state_attributes": {
+                    "mode": {
+                        "state": {
+                            "clothes_drying": "Clothes drying",
+                            "dehumidify": "Dehumidify"
+                        }
+                    }
+                }
+            }
+        },
         "select": {
             "horizontal_direction": {
                 "name": "Horizontal direction",
