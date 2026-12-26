@@ -640,7 +640,39 @@ async def test_dehumidifier_gets_sensors_and_child_lock(hass) -> None:
         "defrost": "0",
         "error_code": "0",
     }
-    assert [switch.entity_description.key for switch in switches] == ["child_lock"]
+    assert [switch.entity_description.key for switch in switches] == [
+        "child_lock",
+        "clothes_drying",
+    ]
     assert switches[0].is_on is False
     await switches[0].async_turn_on()
     coordinator.async_control_streams.assert_awaited_once_with({"BabyLock": 1})
+
+
+async def test_clothes_drying_switch_stands_for_one_of_the_two_modes() -> None:
+    """On is clothes drying (Mode 2), off is dehumidifying (Mode 4)."""
+    from custom_components.jd_smart.switch import DEHUMIDIFIER_SWITCHES, JdSmartSwitch
+
+    description = next(d for d in DEHUMIDIFIER_SWITCHES if d.key == "clothes_drying")
+    coordinator = _dehumidifier_coordinator(DEHUMIDIFIER_STREAMS)
+    switch = JdSmartSwitch(coordinator, description)
+    drying = JdSmartSwitch(
+        _dehumidifier_coordinator({**DEHUMIDIFIER_STREAMS, "Mode": "2"}), description
+    )
+    unknown = JdSmartSwitch(
+        _dehumidifier_coordinator({**DEHUMIDIFIER_STREAMS, "Mode": "9"}), description
+    )
+
+    assert switch.unique_id == "feed-id_clothes_drying"
+    assert switch.is_on is False
+    assert drying.is_on is True
+    # A mode nobody has identified is neither of the two.
+    assert unknown.is_on is None
+
+    await switch.async_turn_on()
+    await switch.async_turn_off()
+
+    assert [call.args[0] for call in coordinator.async_control_streams.await_args_list] == [
+        {"Mode": 2},
+        {"Mode": 4},
+    ]

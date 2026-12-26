@@ -192,6 +192,9 @@
             "child_lock": {
                 "name": "Child lock"
             },
+            "clothes_drying": {
+                "name": "Clothes drying mode"
+            },
             "display": {
                 "name": "Display"
             },

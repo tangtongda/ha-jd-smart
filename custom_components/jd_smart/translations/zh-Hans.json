@@ -192,6 +192,9 @@
             "child_lock": {
                 "name": "童锁"
             },
+            "clothes_drying": {
+                "name": "干衣模式"
+            },
             "display": {
                 "name": "屏显"
             },

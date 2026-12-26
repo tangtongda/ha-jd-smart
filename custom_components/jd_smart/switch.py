@@ -22,9 +22,15 @@ from .entity import JdSmartEntity
 
 @dataclass(frozen=True, kw_only=True)
 class JdSmartSwitchDescription(SwitchEntityDescription):
-    """JD Smart switch description."""
+    """JD Smart switch description.
+
+    Most streams are a plain 0/1. A switch can also stand for one value of a
+    stream that has two: on writes ``on_value`` and off writes ``off_value``.
+    """
 
     stream_id: str
+    on_value: int = 1
+    off_value: int = 0
 
 
 SWITCHES: tuple[JdSmartSwitchDescription, ...] = (
@@ -49,11 +55,21 @@ PLUG_SWITCHES: tuple[JdSmartSwitchDescription, ...] = (
 )
 
 
-# A dehumidifier's power belongs to its humidifier entity; what is left for a
-# switch is the child lock.
+# A dehumidifier's power belongs to its humidifier entity. What is left for
+# switches is the child lock, and its mode once more: the humidifier entity
+# already offers both modes, but Apple Home shows a dehumidifier without any,
+# so clothes drying (Mode 2, against 4 for dehumidifying) is also a switch
+# that a HomeKit bridge can carry.
 DEHUMIDIFIER_SWITCHES: tuple[JdSmartSwitchDescription, ...] = (
     JdSmartSwitchDescription(
         key="child_lock", stream_id="BabyLock", translation_key="child_lock"
+    ),
+    JdSmartSwitchDescription(
+        key="clothes_drying",
+        stream_id="Mode",
+        translation_key="clothes_drying",
+        on_value=2,
+        off_value=4,
     ),
 )
 
@@ -113,15 +129,22 @@ class JdSmartSwitch(JdSmartEntity, SwitchEntity):
         value = self.streams.get(self._stream_id)
         if value in (None, ""):
             return None
-        return value == "1"
+        description = self.entity_description
+        if value == str(description.on_value):
+            return True
+        if (description.on_value, description.off_value) == (1, 0):
+            # A plain 0/1 stream: anything but 1 is off, as it always was.
+            return False
+        # One value of a two-valued stream: a third value is neither.
+        return False if value == str(description.off_value) else None
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn switch on."""
-        await self._control(1)
+        await self._control(self.entity_description.on_value)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn switch off."""
-        await self._control(0)
+        await self._control(self.entity_description.off_value)
 
     async def _control(self, value: int) -> None:
         """Control helper."""
