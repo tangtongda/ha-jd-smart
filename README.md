@@ -6,6 +6,11 @@ This repository packages the JD Smart device control API as a Home Assistant cus
 
 [简体中文 README](README_zh-Hans.md)
 
+> **About this fork.** This is a fork of [orangeboyChen/ha-jd-smart](https://github.com/orangeboyChen/ha-jd-smart). It adds
+> dehumidifiers and a way to add devices of categories that have no mapping yet; everything
+> else is the original. The additions were worked out on one Deye DYD-W20A3 (JD edition) and
+> are not part of the original project, so please do not report problems with them there.
+
 ## Purpose
 
 This repository is for users who own devices controlled through the JD Smart / JD Xiaojia app and can extract session values from a local app traffic capture. This does not mean JD-branded devices only; it means devices connected to JD Smart / JD Xiaojia, such as KFR 35GW style wall-mounted air conditioners or JD smart plugs.
@@ -15,6 +20,8 @@ This repository is for users who own devices controlled through the JD Smart / J
 - Climate entity for power, HVAC mode, target temperature, fan speed, vertical swing, and sleep preset.
 - Switch entities for backlight, display, and powerful mode.
 - Smart plug support: a power switch plus a live power sensor.
+- Dehumidifier support (this fork): power, target humidity, two modes, readings, child lock.
+- Devices of any other category (this fork) are added as generic devices that show every stream as reported.
 - Select entity for horizontal swing direction.
 - Sensor entities for current temperature, humidity, live power (plugs), and diagnostic values.
 - Config flow UI.
@@ -24,7 +31,14 @@ This repository is for users who own devices controlled through the JD Smart / J
 
 ### HACS
 
-Add this repository as a HACS custom repository:
+Add this repository as a HACS custom repository. For dehumidifiers and generic devices,
+use this fork:
+
+```text
+https://github.com/tangtongda/ha-jd-smart
+```
+
+The original, without them:
 
 ```text
 https://github.com/orangeboyChen/ha-jd-smart
@@ -154,6 +168,42 @@ Smart plugs have no cumulative energy counter, so no `kWh` entity is created.
 Control commands go through the same `controlDevice_v1` endpoint as the air
 conditioner, and stream ids are matched case-insensitively because plugs use
 title-case names while air conditioners use lower case.
+
+## Support for dehumidifiers
+
+Dehumidifiers (server category `102006`) were mapped from a Deye DYD-W20A3, JD edition: the
+variant that can only be bound in the JD app and not in Deye's own, so the Deye integrations
+cannot reach it. It reports ten streams: `Power`, `HumiditySet`, `CurrentHumidity`,
+`CurrentTemperature`, `Mode`, `Wind`, `BabyLock`, `WaterLevel`, `Defrost` and `Error`.
+
+It is added as:
+
+- a `humidifier` entity (device class dehumidifier) for power, the target humidity (25-80 %)
+  and the mode: `Mode` 4 is dehumidifying, 2 is clothes drying;
+- `sensor` entities for the measured humidity and temperature;
+- a `switch` for the child lock;
+- a `switch` for clothes drying (on writes `Mode` 2, off writes 4). The humidifier entity
+  already offers both modes, but Apple Home shows a dehumidifier with power and a target
+  humidity only, so this switch is what a HomeKit bridge can carry;
+- diagnostic `sensor` entities holding `Wind`, `WaterLevel`, `Defrost`, `Error` and `Mode` as
+  reported. `Wind` is the fan level; which number is which level has not been worked out.
+
+Seen on that appliance: clothes drying sets its own target humidity (25 %) and fan level, and
+going back to dehumidifying does not restore the earlier target; switching the mode while the
+appliance is off turns it on.
+
+Other dehumidifiers may report the same category with other streams or other mode values. A
+mode value that is not 2 or 4 shows as no mode, not as one of the two.
+
+## Devices of other categories
+
+A device whose category has no mapping is no longer refused. It is added as a generic device
+with one diagnostic sensor per stream, named after the stream id and holding the raw value,
+and a notification gives its `category_id`. That is how the dehumidifier above was mapped:
+add the device, change one setting at a time in the JD app, and read which stream moves.
+
+Once a category gets a mapping in a later version, a device that was added as generic takes
+its real type by itself and its raw sensors are removed.
 
 ## Entities
 
